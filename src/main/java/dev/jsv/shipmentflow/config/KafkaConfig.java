@@ -8,7 +8,6 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.config.TopicBuilder;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.core.ProducerFactory;
-import org.springframework.kafka.support.converter.JsonMessageConverter;
 
 @Configuration
 public class KafkaConfig {
@@ -41,8 +40,16 @@ public class KafkaConfig {
         return template;
     }
 
-    @Bean
-    public JsonMessageConverter jsonMessageConverter() {
-        return new JsonMessageConverter();
-    }
+    // Deliberately NO JsonMessageConverter bean here.
+    //
+    // Deserialization happens exactly once, in the consumer's JsonDeserializer (behind
+    // ErrorHandlingDeserializer, configured in application.yml). Registering a
+    // JsonMessageConverter as well makes the listener adapter try to convert a value
+    // that is already a ShipmentEvent, and it only accepts String/Bytes/byte[] —
+    // producing "IllegalStateException: Only String, Bytes, or byte[] supported" on
+    // every single record.
+    //
+    // Pick one layer: deserializer OR converter. This project uses the deserializer,
+    // because ErrorHandlingDeserializer is what keeps an unparseable record from
+    // poisoning the partition forever.
 }

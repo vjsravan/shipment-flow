@@ -40,6 +40,11 @@ spring:
         spring.deserializer.value.delegate.class: org.springframework.kafka.support.serializer.JsonDeserializer
         spring.json.trusted.packages: dev.jsv.shipmentflow.messaging
         spring.json.value.default.type: dev.jsv.shipmentflow.messaging.ShipmentEvent
+        # Ignore the producer's __TypeId__ header and always deserialize to the declared
+        # type. Retry and DLT topics carry republished records whose headers can name a
+        # class this consumer must not be told to instantiate — trusting them is both a
+        # coupling problem and a deserialization-gadget risk.
+        spring.json.use.type.headers: false
         # A record that cannot be deserialised must not poison the partition forever —
         # ErrorHandlingDeserializer converts it into a failed record the DLT can take.
         isolation.level: read_committed

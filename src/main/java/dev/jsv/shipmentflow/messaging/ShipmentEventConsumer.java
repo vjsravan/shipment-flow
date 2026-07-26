@@ -12,6 +12,7 @@ import org.slf4j.MDC;
 import org.springframework.kafka.annotation.DltHandler;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.annotation.RetryableTopic;
+import org.springframework.kafka.retrytopic.DltStrategy;
 import org.springframework.kafka.retrytopic.SameIntervalTopicReuseStrategy;
 import org.springframework.kafka.support.KafkaHeaders;
 import org.springframework.messaging.handler.annotation.Header;
@@ -68,6 +69,13 @@ public class ShipmentEventConsumer {
             backoff = @Backoff(delay = 500, multiplier = 2.0, maxDelay = 8000),
             sameIntervalTopicReuseStrategy = SameIntervalTopicReuseStrategy.SINGLE_TOPIC,
             dltTopicSuffix = "-dlt",
+            // FAIL_ON_ERROR, not the ALWAYS_RETRY_ON_ERROR default. If the DLT handler
+            // itself throws, the default republishes the record to the DLT — which is
+            // the same topic that just failed, so it fails again, forever. That is an
+            // unbounded write loop that fills the broker's disk and buries the original
+            // failure under thousands of copies of itself. Failing loudly here means one
+            // stack trace instead of an incident.
+            dltStrategy = DltStrategy.FAIL_ON_ERROR,
             // A permanent failure must not consume the retry budget.
             exclude = { IllegalArgumentException.class, ProcessingException.NonRetryable.class }
     )
@@ -103,14 +111,19 @@ public class ShipmentEventConsumer {
      */
     @DltHandler
     public void onDeadLetter(ShipmentEvent event,
-                             @Header(KafkaHeaders.ORIGINAL_TOPIC) String originalTopic,
+                             // Not required: a record replayed or published straight to
+                             // the DLT carries no ORIGINAL_TOPIC header, and a missing
+                             // header must not throw — throwing in here is what starts
+                             // the republish loop this handler exists to end.
+                             @Header(name = KafkaHeaders.ORIGINAL_TOPIC, required = false) String originalTopic,
                              @Header(name = KafkaHeaders.EXCEPTION_MESSAGE, required = false) String reason) {
         deadLettered.increment();
         MDC.put("eventId", String.valueOf(event.eventId()));
         MDC.put("awb", event.awb());
         try {
             log.error("DEAD LETTER event={} awb={} from={} reason={}",
-                    event.eventId(), event.awb(), originalTopic, reason);
+                    event.eventId(), event.awb(),
+                    originalTopic == null ? "(unknown)" : originalTopic, reason);
             shipments.recordDeadLetter(event, reason);
         } finally {
             MDC.clear();

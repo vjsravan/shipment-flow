@@ -158,4 +158,36 @@ class ShipmentDomainTest {
             assertThat(d.getFailedAt()).isNotNull();
         }
     }
+
+    @Nested
+    @DisplayName("Kafka configuration guards")
+    class ConfigGuards {
+
+        /**
+         * Regression guard for a real bug: registering a {@code MessageConverter} bean
+         * alongside the consumer's {@code JsonDeserializer} makes the listener adapter
+         * convert an already-deserialised value, failing every record with
+         * "Only String, Bytes, or byte[] supported" — and, because the DLT handler fails
+         * the same way, republishing to the DLT in an unbounded loop.
+         *
+         * <p>Deserialize in exactly one layer. This test fails if a converter bean is
+         * ever added back.
+         */
+        @Test
+        @DisplayName("KafkaConfig declares no MessageConverter bean")
+        void noMessageConverterBean() {
+            var offenders = java.util.Arrays.stream(
+                            dev.jsv.shipmentflow.config.KafkaConfig.class.getDeclaredMethods())
+                    .filter(m -> m.isAnnotationPresent(org.springframework.context.annotation.Bean.class))
+                    .filter(m -> org.springframework.kafka.support.converter.MessageConverter.class
+                            .isAssignableFrom(m.getReturnType()))
+                    .map(java.lang.reflect.Method::getName)
+                    .toList();
+
+            assertThat(offenders)
+                    .as("a MessageConverter bean double-converts values already handled "
+                            + "by JsonDeserializer and breaks every record")
+                    .isEmpty();
+        }
+    }
 }
