@@ -18,6 +18,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.actuate.observability.AutoConfigureObservability;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
@@ -41,6 +42,11 @@ import org.testcontainers.utility.DockerImageName;
  */
 @SpringBootTest
 @AutoConfigureMockMvc
+// Spring Boot switches metrics and tracing export OFF in tests by default, so
+// /actuator/prometheus 404s and no PrometheusMeterRegistry bean is created. This opts
+// back in — without it the observability assertions below would be testing nothing,
+// while production exposes the endpoint perfectly well.
+@AutoConfigureObservability
 @Testcontainers
 class ShipmentFlowIntegrationTest {
 
@@ -66,8 +72,10 @@ class ShipmentFlowIntegrationTest {
         registry.add("spring.datasource.username", POSTGRES::getUsername);
         registry.add("spring.datasource.password", POSTGRES::getPassword);
         registry.add("spring.kafka.bootstrap-servers", KAFKA::getBootstrapServers);
-        // No collector in tests; exporting would just log connection failures.
-        registry.add("management.otlp.tracing.endpoint", () -> "http://localhost:0/v1/traces");
+        // No collector runs in tests. The endpoint must still be a syntactically valid
+        // URL — the OTLP exporter bean is constructed eagerly and rejects port 0 — but
+        // with sampling at zero nothing is ever exported, so nothing connects.
+        registry.add("management.otlp.tracing.endpoint", () -> "http://localhost:14318/v1/traces");
         registry.add("management.tracing.sampling.probability", () -> "0.0");
     }
 

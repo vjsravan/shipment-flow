@@ -168,6 +168,35 @@ mvn test -Dtest=ShipmentDomainTest    # fast tier, no Docker
 mvn verify                            # everything, needs Docker
 ```
 
+<details>
+<summary><b>Running the integration tier without Docker Desktop</b></summary>
+
+Docker Desktop dropped macOS 13 support at v4.48.0. [Colima](https://github.com/abiosoft/colima)
+is a drop-in replacement with no macOS version ceiling:
+
+```bash
+# binaries only, no Homebrew and no sudo
+curl -sL -o ~/.local/bin/colima \
+  https://github.com/abiosoft/colima/releases/latest/download/colima-Darwin-x86_64
+chmod +x ~/.local/bin/colima
+# plus limactl and the docker CLI on PATH
+
+colima start --cpu 4 --memory 8 --disk 60
+```
+
+Testcontainers cannot autodetect Colima's socket, so point it there:
+
+```bash
+export DOCKER_HOST="unix://$HOME/.colima/default/docker.sock"
+# Ryuk mounts the daemon socket from *inside* the VM, where it lives at the default path
+export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
+```
+
+The Docker API version is already pinned in `pom.xml` — `docker-java` negotiates 1.32 by
+default and Docker Engine 25+ rejects anything below 1.40.
+
+</details>
+
 **Embedded Kafka and H2 were deliberately avoided.** Retry topics, consumer-group
 rebalancing and Postgres DDL all behave differently under fakes, and this project's
 entire claim is about how the system behaves when delivery misbehaves. Testing that
