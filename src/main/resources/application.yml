@@ -1,0 +1,82 @@
+spring:
+  application:
+    name: shipment-flow
+
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/shipmentflow}
+    username: ${DB_USER:shipment}
+    password: ${DB_PASSWORD:shipment}
+
+  jpa:
+    hibernate:
+      # Flyway owns the schema. ddl-auto would silently diverge from the migrations
+      # and make production drift undetectable.
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate.jdbc.time_zone: UTC
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      # acks=all + idempotence: the broker will not acknowledge until replicas have the
+      # record, and retries cannot produce duplicates on the broker side.
+      acks: all
+      properties:
+        enable.idempotence: true
+        max.in.flight.requests.per.connection: 5
+    consumer:
+      group-id: shipment-processor
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
+      properties:
+        spring.deserializer.value.delegate.class: org.springframework.kafka.support.serializer.JsonDeserializer
+        spring.json.trusted.packages: dev.jsv.shipmentflow.messaging
+        spring.json.value.default.type: dev.jsv.shipmentflow.messaging.ShipmentEvent
+        # A record that cannot be deserialised must not poison the partition forever —
+        # ErrorHandlingDeserializer converts it into a failed record the DLT can take.
+        isolation.level: read_committed
+    listener:
+      observation-enabled: true
+      ack-mode: record
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: always
+      probes:
+        enabled: true
+  metrics:
+    tags:
+      application: shipment-flow
+  tracing:
+    sampling:
+      # Sample everything in dev; lower this in production or the collector becomes the
+      # bottleneck you were trying to observe.
+      probability: ${TRACE_SAMPLE_RATE:1.0}
+  otlp:
+    tracing:
+      endpoint: ${OTLP_ENDPOINT:http://localhost:4318/v1/traces}
+
+logging:
+  pattern:
+    # traceId/spanId in every line is what makes logs joinable to traces in Grafana.
+    console: "%d{HH:mm:ss.SSS} %-5level [%X{traceId:-},%X{spanId:-}] [%X{awb:-}] %logger{32} - %msg%n"
+  level:
+    dev.jsv.shipmentflow: INFO
+    org.springframework.kafka: WARN
+
+server:
+  port: ${PORT:8080}
+  shutdown: graceful
